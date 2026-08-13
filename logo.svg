@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <!-- Background circle -->
+  <circle cx="24" cy="24" r="22" fill="#3498db"/>
+  
+  <!-- GIF frames - three overlapping rectangles -->
+  <rect x="10" y="14" width="16" height="20" rx="2" fill="#fff" opacity="0.6"/>
+  <rect x="14" y="12" width="16" height="20" rx="2" fill="#fff" opacity="0.8"/>
+  <rect x="18" y="10" width="16" height="20" rx="2" fill="#fff"/>
+  
+  <!-- Compression arrow -->
+  <path d="M 36 28 L 40 32 L 36 36" stroke="#27ae60" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M 40 32 L 32 32" stroke="#27ae60" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+  
+  <!-- Small size indicator -->
+  <rect x="30" y="36" width="8" height="6" rx="1" fill="#27ae60"/>
+  <text x="34" y="40.5" font-family="Arial, sans-serif" font-size="5" font-weight="bold" fill="#fff" text-anchor="middle">GIF</text>
+</svg>
