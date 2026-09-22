@@ -12,12 +12,16 @@ const {
   progress,
   loadFile,
   optimize,
+  optimizeWithGifski,
   reset,
   formatSize,
   getReductionPercent,
 } = useGifOptimizer()
 
+type Method = 'gifsicle' | 'gifski'
+const activeMethod = ref<Method>('gifsicle')
 const lossyLevel = ref(30)
+const gifskiQuality = ref(90)
 const isDragOver = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 
@@ -49,7 +53,11 @@ function handleDragLeave() {
 }
 
 async function handleOptimize() {
-  await optimize(lossyLevel.value)
+  if (activeMethod.value === 'gifski') {
+    await optimizeWithGifski(gifskiQuality.value)
+  } else {
+    await optimize(lossyLevel.value)
+  }
 }
 
 function handleDownload() {
@@ -70,8 +78,16 @@ let debounceTimer: ReturnType<typeof setTimeout>
 watch(lossyLevel, () => {
   clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => {
-    if (hasFile.value) handleOptimize()
+    if (hasFile.value && activeMethod.value === 'gifsicle') handleOptimize()
   }, 300)
+})
+
+// gifski encoding is heavier, so use a longer debounce
+watch(gifskiQuality, () => {
+  clearTimeout(debounceTimer)
+  debounceTimer = setTimeout(() => {
+    if (hasFile.value && activeMethod.value === 'gifski') handleOptimize()
+  }, 500)
 })
 </script>
 
@@ -92,8 +108,9 @@ watch(lossyLevel, () => {
       <div class="container">
         <h1 class="page-title">GIF Optimizer</h1>
         <p class="page-desc">
-          Compress GIF animations with lossy LZW compression to reduce file size by 30%-50%.
-          Powered by <a href="https://github.com/kohler/gifsicle" target="_blank">gifsicle</a>.
+          Compress GIF animations with lossy LZW compression, or reencode them for maximum quality.
+          Powered by <a href="https://github.com/kohler/gifsicle" target="_blank">gifsicle</a>
+          and <a href="https://gif.ski/" target="_blank">gifski</a>.
         </p>
 
         <!-- Upload Section -->
@@ -123,7 +140,25 @@ watch(lossyLevel, () => {
         <div v-if="hasFile" class="workspace">
           <!-- Controls -->
           <div class="controls-panel">
-            <div class="control-group">
+            <!-- Method Tabs -->
+            <div class="method-tabs">
+              <button
+                class="method-tab"
+                :class="{ active: activeMethod === 'gifsicle' }"
+                @click="activeMethod = 'gifsicle'"
+              >
+                Lossy Compression
+              </button>
+              <button
+                class="method-tab"
+                :class="{ active: activeMethod === 'gifski' }"
+                @click="activeMethod = 'gifski'"
+              >
+                Reencode with gifski
+              </button>
+            </div>
+
+            <div v-if="activeMethod === 'gifsicle'" class="control-group">
               <h3 class="control-title">Lossy GIF Compression</h3>
               <p class="control-desc">
                 Implements lossy LZW compression. Reduces file size by 30%-50% with some quality loss.
@@ -152,6 +187,38 @@ watch(lossyLevel, () => {
               </div>
             </div>
 
+            <div v-else class="control-group">
+              <h3 class="control-title">Reencode with gifski</h3>
+              <p class="control-desc">
+                Decodes all frames and re-encodes the GIF with
+                <a href="https://gif.ski/" target="_blank">gifski</a>, which uses pngquant's
+                cross-frame palettes and temporal dithering for the highest quality output.
+                Slower, but can produce great results at lower quality settings.
+              </p>
+
+              <div class="slider-container">
+                <label class="slider-label">
+                  Quality: <strong>{{ gifskiQuality }}</strong>
+                </label>
+                <input
+                  v-model.number="gifskiQuality"
+                  type="range"
+                  min="1"
+                  max="100"
+                  class="slider"
+                />
+                <div class="slider-marks">
+                  <span>1 (Smallest size)</span>
+                  <span>50</span>
+                  <span>100 (Best quality)</span>
+                </div>
+              </div>
+
+              <div class="recommended">
+                💡 Recommended: <strong>70-90</strong>. Encoding may take a while for large GIFs.
+              </div>
+            </div>
+
             <!-- Action Buttons -->
             <div class="actions">
               <button
@@ -160,7 +227,7 @@ watch(lossyLevel, () => {
                 @click="handleOptimize"
               >
                 <span v-if="isProcessing">Processing...</span>
-                <span v-else>Optimize GIF</span>
+                <span v-else>{{ activeMethod === 'gifski' ? 'Reencode GIF' : 'Optimize GIF' }}</span>
               </button>
               <button class="btn btn-secondary" @click="handleReset">
                 Upload New File
@@ -374,8 +441,50 @@ body {
   height: fit-content;
 }
 
+/* Method Tabs */
+.method-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+  background: #ecf0f1;
+  border-radius: 8px;
+  padding: 4px;
+}
+
+.method-tab {
+  flex: 1;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  color: #666;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.method-tab:hover {
+  color: #2c3e50;
+}
+
+.method-tab.active {
+  background: white;
+  color: #2c3e50;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+}
+
 .control-group {
   margin-bottom: 20px;
+}
+
+.control-desc a {
+  color: #3498db;
+  text-decoration: none;
+}
+
+.control-desc a:hover {
+  text-decoration: underline;
 }
 
 .control-title {

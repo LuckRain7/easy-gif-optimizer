@@ -1,5 +1,6 @@
 import { ref, shallowRef } from 'vue'
 import gifsicle from 'gifsicle-wasm-browser'
+import type { WorkerMessage } from '../workers/gifski.worker'
 
 export function useGifOptimizer() {
   const originalFile = shallowRef<File | null>(null)
@@ -14,11 +15,17 @@ export function useGifOptimizer() {
   const error = ref<string | null>(null)
   const progress = ref(0)
 
+  // Cancels the in-flight gifski encode, if any. Encoding can take a long
+  // time, so a stale run must never write results for a replaced file.
+  let cancelGifski: (() => void) | null = null
+
   function loadFile(file: File) {
     if (!file.type.includes('gif')) {
       error.value = 'Please upload a GIF file'
       return
     }
+
+    cancelGifski?.()
 
     originalFile.value = file
     originalSize.value = file.size
@@ -33,6 +40,8 @@ export function useGifOptimizer() {
 
   async function optimize(lossyLevel: number) {
     if (!originalFile.value) return
+
+    cancelGifski?.()
 
     isProcessing.value = true
     error.value = null
@@ -74,7 +83,82 @@ export function useGifOptimizer() {
     }
   }
 
+  async function optimizeWithGifski(quality: number) {
+    if (!originalFile.value) return
+
+    // Cancel any in-flight gifski encode before starting a new one
+    cancelGifski?.()
+
+    isProcessing.value = true
+    error.value = null
+    progress.value = 5
+
+    const worker = new Worker(new URL('../workers/gifski.worker.ts', import.meta.url), {
+      type: 'module',
+    })
+
+    // Register the cancel token before any await, so a new file load, reset,
+    // or another encode can always cancel this run — even while the source
+    // file is still being read
+    let cancelled = false
+    let rejectRun: ((e: Error) => void) | null = null
+    const thisCancel = () => {
+      cancelled = true
+      // The cancelled run skips all state writes in its finally block,
+      // so processing state must be released here
+      isProcessing.value = false
+      rejectRun?.(new Error('cancelled'))
+    }
+    cancelGifski = thisCancel
+
+    try {
+      const arrayBuffer = await originalFile.value.arrayBuffer()
+      if (cancelled) return
+
+      const data = await new Promise<Uint8Array>((resolve, reject) => {
+        rejectRun = reject
+        worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
+          const msg = event.data
+          if (msg.type === 'progress') {
+            if (!cancelled) progress.value = msg.value
+          } else if (msg.type === 'done') {
+            resolve(msg.data)
+          } else {
+            reject(new Error(msg.message))
+          }
+        }
+        worker.onerror = (event) => {
+          reject(new Error(event.message || 'gifski worker failed'))
+        }
+        worker.postMessage({ buffer: arrayBuffer, quality }, [arrayBuffer])
+      })
+      if (cancelled) return
+
+      const resultFile = new File([data as BlobPart], 'output.gif', { type: 'image/gif' })
+      optimizedFile.value = resultFile
+      optimizedSize.value = resultFile.size
+
+      if (optimizedUrl.value) {
+        URL.revokeObjectURL(optimizedUrl.value)
+      }
+      optimizedUrl.value = URL.createObjectURL(resultFile)
+      progress.value = 100
+    } catch (e) {
+      if (!cancelled) {
+        error.value = e instanceof Error ? e.message : 'gifski reencoding failed'
+      }
+    } finally {
+      worker.terminate()
+      if (!cancelled) {
+        isProcessing.value = false
+        if (cancelGifski === thisCancel) cancelGifski = null
+      }
+    }
+  }
+
   function reset() {
+    cancelGifski?.()
+
     if (originalUrl.value) URL.revokeObjectURL(originalUrl.value)
     if (optimizedUrl.value) URL.revokeObjectURL(optimizedUrl.value)
 
@@ -113,6 +197,7 @@ export function useGifOptimizer() {
     progress,
     loadFile,
     optimize,
+    optimizeWithGifski,
     reset,
     formatSize,
     getReductionPercent,
