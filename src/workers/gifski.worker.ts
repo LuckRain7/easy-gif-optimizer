@@ -1,8 +1,11 @@
 import encode from 'gifski-wasm'
+import { parseGIF, decompressFrames } from 'gifuct-js'
+import { translate, type Locale, type MessageKey } from '../i18n/messages'
 
 interface EncodeRequest {
   buffer: ArrayBuffer
   quality: number
+  locale?: Locale
 }
 
 interface ProgressMessage {
@@ -26,66 +29,107 @@ function post(message: WorkerMessage, transfer: Transferable[] = []) {
   self.postMessage(message, { transfer })
 }
 
-async function decodeGif(buffer: ArrayBuffer) {
-  if (typeof ImageDecoder === 'undefined') {
-    throw new Error('Your browser does not support the ImageDecoder API required for gifski reencoding. Please use a recent version of Chrome, Edge, Firefox or Safari.')
+// Pure-JS GIF decoding: WebCodecs' ImageDecoder is not available in Safari /
+// WKWebView, so frames are decoded and composited here instead of via canvas,
+// keeping behavior identical across browsers and the Tauri desktop app.
+function decodeGif(buffer: ArrayBuffer, msg: (key: MessageKey) => string) {
+  const gif = parseGIF(buffer)
+  const rawFrames = decompressFrames(gif, true)
+  if (rawFrames.length === 0) {
+    throw new Error(msg('errNoFrames'))
   }
 
-  const decoder = new ImageDecoder({ data: buffer, type: 'image/gif' })
-  await decoder.tracks.ready
-  await decoder.completed
-
-  const track = decoder.tracks.selectedTrack
-  if (!track) {
-    throw new Error('Could not read animation frames from the GIF.')
-  }
-
-  const frameCount = track.frameCount
-  const frames: ImageData[] = []
+  const width = gif.lsd.width
+  const height = gif.lsd.height
+  const frames: Uint8Array[] = []
   const frameDurations: number[] = []
-  let width = 0
-  let height = 0
-  let canvas: OffscreenCanvas | null = null
-  let ctx: OffscreenCanvasRenderingContext2D | null = null
 
-  for (let i = 0; i < frameCount; i++) {
-    const { image } = await decoder.decode({ frameIndex: i })
+  // Fully composited canvas state, initialized to transparent black
+  let canvas = new Uint8Array(width * height * 4)
+  let previousState: Uint8Array | null = null
 
-    if (!canvas) {
-      width = image.displayWidth
-      height = image.displayHeight
-      canvas = new OffscreenCanvas(width, height)
-      ctx = canvas.getContext('2d', { willReadFrequently: true })
-      if (!ctx) throw new Error('Failed to create canvas context for frame extraction.')
+  for (let index = 0; index < rawFrames.length; index++) {
+    const frame = rawFrames[index]
+    const disposal = frame.disposalType ?? 0
+    if (disposal === 3) {
+      previousState = canvas.slice()
     }
 
-    // Each decoded frame is already fully composited per GIF disposal rules,
-    // so the canvas must be cleared — otherwise previous frames bleed through
-    // transparent regions and get baked into the output
-    ctx!.clearRect(0, 0, width, height)
-    ctx!.drawImage(image, 0, 0)
-    frames.push(ctx!.getImageData(0, 0, width, height))
+    const { top, left, width: fw, height: fh } = frame.dims
+    const patch = frame.patch
 
-    // VideoFrame duration is in microseconds; gifski expects milliseconds
-    frameDurations.push(Math.max(10, Math.round((image.duration ?? 100000) / 1000)))
-    image.close()
+    // Draw the frame patch onto the canvas, skipping transparent pixels so
+    // previous frames show through transparent regions
+    for (let y = 0; y < fh; y++) {
+      const cy = top + y
+      if (cy < 0 || cy >= height) continue
+      for (let x = 0; x < fw; x++) {
+        const cx = left + x
+        if (cx < 0 || cx >= width) continue
+        const si = (y * fw + x) * 4
+        const alpha = patch[si + 3]
+        if (alpha === 0) continue
+        const di = (cy * width + cx) * 4
+        if (alpha === 255) {
+          canvas[di] = patch[si]
+          canvas[di + 1] = patch[si + 1]
+          canvas[di + 2] = patch[si + 2]
+          canvas[di + 3] = 255
+        } else {
+          // Source-over blend for partially transparent pixels
+          const sa = alpha / 255
+          const da = canvas[di + 3] / 255
+          const outA = sa + da * (1 - sa)
+          canvas[di] = (patch[si] * sa + canvas[di] * da * (1 - sa)) / outA
+          canvas[di + 1] = (patch[si + 1] * sa + canvas[di + 1] * da * (1 - sa)) / outA
+          canvas[di + 2] = (patch[si + 2] * sa + canvas[di + 2] * da * (1 - sa)) / outA
+          canvas[di + 3] = outA * 255
+        }
+      }
+    }
+
+    frames.push(canvas.slice())
+
+    // gifuct-js reports delay in milliseconds
+    frameDurations.push(Math.max(10, Math.round(frame.delay ?? 100)))
+
+    // Apply the frame's disposal method before the next frame is drawn
+    if (disposal === 2) {
+      // Restore to background color (transparent) in the frame's area
+      for (let y = 0; y < fh; y++) {
+        const cy = top + y
+        if (cy < 0 || cy >= height) continue
+        for (let x = 0; x < fw; x++) {
+          const cx = left + x
+          if (cx < 0 || cx >= width) continue
+          const di = (cy * width + cx) * 4
+          canvas[di] = 0
+          canvas[di + 1] = 0
+          canvas[di + 2] = 0
+          canvas[di + 3] = 0
+        }
+      }
+    } else if (disposal === 3 && previousState) {
+      canvas = previousState
+    }
+    previousState = null
 
     // Decoding takes the first ~40% of the progress bar
-    post({ type: 'progress', value: 5 + Math.round(((i + 1) / frameCount) * 35) })
+    post({ type: 'progress', value: 5 + Math.round(((index + 1) / rawFrames.length) * 35) })
   }
 
-  decoder.close()
   return { frames, frameDurations, width, height }
 }
 
 self.onmessage = async (event: MessageEvent<EncodeRequest>) => {
-  const { buffer, quality } = event.data
+  const { buffer, quality, locale = 'en' } = event.data
+  const msg = (key: MessageKey) => translate(locale, key)
 
   try {
-    const { frames, frameDurations, width, height } = await decodeGif(buffer)
+    const { frames, frameDurations, width, height } = decodeGif(buffer, msg)
 
     if (frames.length < 2) {
-      throw new Error('gifski requires an animated GIF with at least 2 frames.')
+      throw new Error(msg('errNeedFrames'))
     }
 
     post({ type: 'progress', value: 45 })
@@ -101,6 +145,6 @@ self.onmessage = async (event: MessageEvent<EncodeRequest>) => {
     post({ type: 'progress', value: 100 })
     post({ type: 'done', data: gif }, [gif.buffer])
   } catch (e) {
-    post({ type: 'error', message: e instanceof Error ? e.message : 'gifski encoding failed' })
+    post({ type: 'error', message: e instanceof Error ? e.message : msg('errEncodeFailed') })
   }
 }

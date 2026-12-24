@@ -1,6 +1,7 @@
 import { ref, shallowRef } from 'vue'
 import gifsicle from 'gifsicle-wasm-browser'
 import type { WorkerMessage } from '../workers/gifski.worker'
+import { locale, t } from '../i18n'
 
 export function useGifOptimizer() {
   const originalFile = shallowRef<File | null>(null)
@@ -20,8 +21,10 @@ export function useGifOptimizer() {
   let cancelGifski: (() => void) | null = null
 
   function loadFile(file: File) {
-    if (!file.type.includes('gif')) {
-      error.value = 'Please upload a GIF file'
+    // Some platforms (e.g. macOS WKWebView drag & drop) leave file.type empty,
+    // so fall back to the file extension
+    if (!file.type.includes('gif') && !file.name.toLowerCase().endsWith('.gif')) {
+      error.value = t('errNotGif')
       return
     }
 
@@ -74,10 +77,10 @@ export function useGifOptimizer() {
         optimizedUrl.value = URL.createObjectURL(resultFile)
         progress.value = 100
       } else {
-        error.value = 'Optimization produced no output. The GIF may be corrupted.'
+        error.value = t('errNoOutput')
       }
     } catch (e) {
-      error.value = e instanceof Error ? e.message : 'Optimization failed'
+      error.value = e instanceof Error ? e.message : t('errOptimizeFailed')
     } finally {
       isProcessing.value = false
     }
@@ -128,9 +131,9 @@ export function useGifOptimizer() {
           }
         }
         worker.onerror = (event) => {
-          reject(new Error(event.message || 'gifski worker failed'))
+          reject(new Error(event.message || t('errGifskiWorkerFailed')))
         }
-        worker.postMessage({ buffer: arrayBuffer, quality }, [arrayBuffer])
+        worker.postMessage({ buffer: arrayBuffer, quality, locale: locale.value }, [arrayBuffer])
       })
       if (cancelled) return
 
@@ -145,7 +148,7 @@ export function useGifOptimizer() {
       progress.value = 100
     } catch (e) {
       if (!cancelled) {
-        error.value = e instanceof Error ? e.message : 'gifski reencoding failed'
+        error.value = e instanceof Error ? e.message : t('errGifskiFailed')
       }
     } finally {
       worker.terminate()

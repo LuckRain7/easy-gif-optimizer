@@ -1,5 +1,7 @@
 # EASY GIF Optimizer
 
+English | [简体中文](README.zh-CN.md)
+
 A browser-based GIF compression tool that reduces file size by 30%-50% using lossy LZW compression. Built with Vue 3 + Vite, powered by [gifsicle](https://github.com/kohler/gifsicle) compiled to WebAssembly.
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
@@ -59,6 +61,44 @@ The built files will be in the `dist/` directory.
 ```bash
 npm run preview
 ```
+
+### Desktop App (macOS, Tauri v2)
+
+The desktop app is wrapped with [Tauri v2](https://tauri.app/) (requires the Rust toolchain).
+
+#### Local Development
+
+You don't need to rebuild a `.dmg` to try changes. Run the app in development mode instead:
+
+```bash
+npm run app:dev   # same as `tauri dev`
+```
+
+- Starts the Vite dev server and opens a native macOS window (WKWebView) pointing at `http://localhost:5173`, using `base: '/'` (Tauri injects `TAURI_ENV_PLATFORM`, so `vite.config.ts` handles this automatically).
+- Vue/TS changes apply instantly via HMR; Rust changes in `src-tauri/src/` trigger an automatic rebuild and window restart.
+- The first run compiles debug Rust dependencies (takes a few minutes); incremental builds afterwards are fast.
+- The debug build has DevTools enabled: right-click → Inspect Element, or `Cmd+Option+I`.
+- Make sure port 5173 is free — if Vite picks another port, `tauri dev` won't be able to connect to it.
+
+For UI/logic-only work you can also run the plain web version:
+
+```bash
+npm run dev
+# open http://localhost:5173/easy-gif-optimizer/
+```
+
+Both gifsicle and gifski work in the browser as pure front-end code, matching the desktop behavior. Only the desktop window exercises the native save dialog (download) and opening external links in the system browser.
+
+#### Building the App
+
+Only build when you need a distributable bundle:
+
+```bash
+npm run app:build
+```
+
+Build artifacts are written to `src-tauri/target/release/bundle/` (`macos/ez-gif.app` and `dmg/ez-gif_<version>_<arch>.dmg`). The build is ad-hoc signed for local use; distributing to other Macs requires Developer ID signing and notarization.
+
 
 ## How It Works
 

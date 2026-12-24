@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { isTauri, invoke } from '@tauri-apps/api/core'
+import { save } from '@tauri-apps/plugin-dialog'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { useGifOptimizer } from './composables/useGifOptimizer'
+import { t, toggleLocale } from './i18n'
 
 const {
   originalUrl,
   originalSize,
+  optimizedFile,
   optimizedUrl,
   optimizedSize,
   isProcessing,
@@ -60,11 +65,47 @@ async function handleOptimize() {
   }
 }
 
-function handleDownload() {
+async function handleDownload() {
+  const file = optimizedFile.value
+  if (!file) return
+
+  if (isTauri()) {
+    try {
+      const path = await save({
+        defaultPath: 'optimized.gif',
+        filters: [{ name: t('dialogGifFilter'), extensions: ['gif'] }],
+      })
+      if (!path) return
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      await invoke('save_file', bytes, {
+        headers: { 'x-save-path': encodeURIComponent(path) },
+      })
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : t('errSaveFailed')
+    }
+    return
+  }
+
   const link = document.createElement('a')
   link.href = optimizedUrl.value!
   link.download = 'optimized.gif'
   link.click()
+}
+
+// WKWebView does not open target="_blank" links in the system browser on its own
+async function handleExternalClick(event: MouseEvent) {
+  if (!isTauri()) return
+  const anchor = (event.target as HTMLElement | null)?.closest('a[target="_blank"]')
+  if (!anchor) return
+  event.preventDefault()
+  const href = anchor.getAttribute('href')
+  if (href) {
+    try {
+      await openUrl(href)
+    } catch {
+      // Ignore links that the opener scope does not allow
+    }
+  }
 }
 
 function handleReset() {
@@ -92,7 +133,7 @@ watch(gifskiQuality, () => {
 </script>
 
 <template>
-  <div class="app">
+  <div class="app" @click="handleExternalClick">
     <!-- Header -->
     <header class="header">
       <div class="header-inner">
@@ -100,18 +141,17 @@ watch(gifskiQuality, () => {
           <img src="/logo.svg" alt="Logo" class="logo-img" />
           <span class="logo-text">EASY GIF Optimizer</span>
         </div>
+        <button class="lang-toggle" type="button" @click="toggleLocale">
+          🌐 {{ t('switchLanguage') }}
+        </button>
       </div>
     </header>
 
     <!-- Main Content -->
     <main class="main">
       <div class="container">
-        <h1 class="page-title">GIF Optimizer</h1>
-        <p class="page-desc">
-          Compress GIF animations with lossy LZW compression, or reencode them for maximum quality.
-          Powered by <a href="https://github.com/kohler/gifsicle" target="_blank">gifsicle</a>
-          and <a href="https://gif.ski/" target="_blank">gifski</a>.
-        </p>
+        <h1 class="page-title">{{ t('pageTitle') }}</h1>
+        <p class="page-desc" v-html="t('pageDesc')"></p>
 
         <!-- Upload Section -->
         <div v-if="!hasFile" class="upload-section">
@@ -124,8 +164,8 @@ watch(gifskiQuality, () => {
             @click="fileInput?.click()"
           >
             <div class="upload-icon">📁</div>
-            <p class="upload-text">Choose, paste, or drag and drop a file here</p>
-            <p class="upload-hint">Supported: GIF | Max size: 200MB</p>
+            <p class="upload-text">{{ t('uploadText') }}</p>
+            <p class="upload-hint">{{ t('uploadHint') }}</p>
             <input
               ref="fileInput"
               type="file"
@@ -147,26 +187,26 @@ watch(gifskiQuality, () => {
                 :class="{ active: activeMethod === 'gifsicle' }"
                 @click="activeMethod = 'gifsicle'"
               >
-                Lossy Compression
+                {{ t('tabLossy') }}
               </button>
               <button
                 class="method-tab"
                 :class="{ active: activeMethod === 'gifski' }"
                 @click="activeMethod = 'gifski'"
               >
-                Reencode with gifski
+                {{ t('tabGifski') }}
               </button>
             </div>
 
             <div v-if="activeMethod === 'gifsicle'" class="control-group">
-              <h3 class="control-title">Lossy GIF Compression</h3>
+              <h3 class="control-title">{{ t('lossyTitle') }}</h3>
               <p class="control-desc">
-                Implements lossy LZW compression. Reduces file size by 30%-50% with some quality loss.
+                {{ t('lossyDesc') }}
               </p>
 
               <div class="slider-container">
                 <label class="slider-label">
-                  Compression Level: <strong>{{ lossyLevel }}</strong>
+                  {{ t('compressionLevel') }} <strong>{{ lossyLevel }}</strong>
                 </label>
                 <input
                   v-model.number="lossyLevel"
@@ -176,29 +216,22 @@ watch(gifskiQuality, () => {
                   class="slider"
                 />
                 <div class="slider-marks">
-                  <span>1 (Best quality)</span>
+                  <span>{{ t('lossyMin') }}</span>
                   <span>100</span>
-                  <span>200 (Smallest size)</span>
+                  <span>{{ t('lossyMax') }}</span>
                 </div>
               </div>
 
-              <div class="recommended">
-                💡 Recommended: <strong>30-60</strong> for best size/quality ratio
-              </div>
+              <div class="recommended" v-html="t('lossyRecommended')"></div>
             </div>
 
             <div v-else class="control-group">
-              <h3 class="control-title">Reencode with gifski</h3>
-              <p class="control-desc">
-                Decodes all frames and re-encodes the GIF with
-                <a href="https://gif.ski/" target="_blank">gifski</a>, which uses pngquant's
-                cross-frame palettes and temporal dithering for the highest quality output.
-                Slower, but can produce great results at lower quality settings.
-              </p>
+              <h3 class="control-title">{{ t('gifskiTitle') }}</h3>
+              <p class="control-desc" v-html="t('gifskiDesc')"></p>
 
               <div class="slider-container">
                 <label class="slider-label">
-                  Quality: <strong>{{ gifskiQuality }}</strong>
+                  {{ t('qualityLabel') }} <strong>{{ gifskiQuality }}</strong>
                 </label>
                 <input
                   v-model.number="gifskiQuality"
@@ -208,15 +241,13 @@ watch(gifskiQuality, () => {
                   class="slider"
                 />
                 <div class="slider-marks">
-                  <span>1 (Smallest size)</span>
+                  <span>{{ t('qualityMin') }}</span>
                   <span>50</span>
-                  <span>100 (Best quality)</span>
+                  <span>{{ t('qualityMax') }}</span>
                 </div>
               </div>
 
-              <div class="recommended">
-                💡 Recommended: <strong>70-90</strong>. Encoding may take a while for large GIFs.
-              </div>
+              <div class="recommended" v-html="t('gifskiRecommended')"></div>
             </div>
 
             <!-- Action Buttons -->
@@ -226,11 +257,11 @@ watch(gifskiQuality, () => {
                 :disabled="isProcessing"
                 @click="handleOptimize"
               >
-                <span v-if="isProcessing">Processing...</span>
-                <span v-else>{{ activeMethod === 'gifski' ? 'Reencode GIF' : 'Optimize GIF' }}</span>
+                <span v-if="isProcessing">{{ t('processing') }}</span>
+                <span v-else>{{ activeMethod === 'gifski' ? t('reencodeGif') : t('optimizeGif') }}</span>
               </button>
               <button class="btn btn-secondary" @click="handleReset">
-                Upload New File
+                {{ t('uploadNewFile') }}
               </button>
             </div>
 
@@ -250,9 +281,9 @@ watch(gifskiQuality, () => {
             <div class="preview-grid">
               <!-- Original -->
               <div class="preview-card">
-                <h4 class="preview-title">Original</h4>
+                <h4 class="preview-title">{{ t('original') }}</h4>
                 <div class="preview-image-wrapper">
-                  <img v-if="originalUrl" :src="originalUrl" alt="Original GIF" class="preview-image" />
+                  <img v-if="originalUrl" :src="originalUrl" :alt="t('altOriginal')" class="preview-image" />
                 </div>
                 <div class="preview-info">
                   <span class="size-badge">{{ formatSize(originalSize) }}</span>
@@ -261,9 +292,9 @@ watch(gifskiQuality, () => {
 
               <!-- Optimized -->
               <div class="preview-card" v-if="hasResult">
-                <h4 class="preview-title">Optimized</h4>
+                <h4 class="preview-title">{{ t('optimized') }}</h4>
                 <div class="preview-image-wrapper">
-                  <img :src="optimizedUrl!" alt="Optimized GIF" class="preview-image" />
+                  <img :src="optimizedUrl!" :alt="t('altOptimized')" class="preview-image" />
                 </div>
                 <div class="preview-info">
                   <span class="size-badge size-badge-green">{{ formatSize(optimizedSize) }}</span>
@@ -277,7 +308,7 @@ watch(gifskiQuality, () => {
             <!-- Download -->
             <div v-if="hasResult" class="download-section">
               <button class="btn btn-download" @click="handleDownload">
-                ⬇️ Download Optimized GIF
+                {{ t('download') }}
               </button>
             </div>
           </div>
@@ -288,7 +319,7 @@ watch(gifskiQuality, () => {
     <!-- Footer -->
     <footer class="footer">
       <div class="container">
-        <p>EASY GIF Optimizer — Open source GIF compression powered by gifsicle</p>
+        <p>{{ t('footer') }}</p>
       </div>
     </footer>
   </div>
@@ -328,6 +359,24 @@ body {
   max-width: 1200px;
   margin: 0 auto;
   padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lang-toggle {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.lang-toggle:hover {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .logo {
@@ -368,12 +417,12 @@ body {
   font-size: 14px;
 }
 
-.page-desc a {
+.page-desc :deep(a) {
   color: #3498db;
   text-decoration: none;
 }
 
-.page-desc a:hover {
+.page-desc :deep(a:hover) {
   text-decoration: underline;
 }
 
@@ -478,12 +527,12 @@ body {
   margin-bottom: 20px;
 }
 
-.control-desc a {
+.control-desc :deep(a) {
   color: #3498db;
   text-decoration: none;
 }
 
-.control-desc a:hover {
+.control-desc :deep(a:hover) {
   text-decoration: underline;
 }
 
