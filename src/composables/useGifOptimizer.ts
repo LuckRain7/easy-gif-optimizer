@@ -20,6 +20,34 @@ export function useGifOptimizer() {
   // time, so a stale run must never write results for a replaced file.
   let cancelGifski: (() => void) | null = null
 
+  // Incremented to invalidate an in-flight gifsicle run whose promise cannot
+  // be aborted; stale results are ignored when the id no longer matches.
+  let gifsicleRunId = 0
+
+  function cancelPending() {
+    const cancel = cancelGifski
+    cancelGifski = null
+    cancel?.()
+    gifsicleRunId++
+    isProcessing.value = false
+  }
+
+  function clearOptimized() {
+    if (optimizedUrl.value) URL.revokeObjectURL(optimizedUrl.value)
+    optimizedFile.value = null
+    optimizedUrl.value = null
+    optimizedSize.value = 0
+  }
+
+  // Clears the optimized result without touching the source file, e.g. when
+  // switching compression modes.
+  function clearResult() {
+    cancelPending()
+    clearOptimized()
+    error.value = null
+    progress.value = 0
+  }
+
   function loadFile(file: File) {
     // Some platforms (e.g. macOS WKWebView drag & drop) leave file.type empty,
     // so fall back to the file extension
@@ -28,15 +56,13 @@ export function useGifOptimizer() {
       return
     }
 
-    cancelGifski?.()
+    cancelPending()
 
     originalFile.value = file
     originalSize.value = file.size
     originalUrl.value = URL.createObjectURL(file)
 
-    optimizedFile.value = null
-    optimizedUrl.value = null
-    optimizedSize.value = 0
+    clearOptimized()
     error.value = null
     progress.value = 0
   }
@@ -44,7 +70,10 @@ export function useGifOptimizer() {
   async function optimize(lossyLevel: number) {
     if (!originalFile.value) return
 
-    cancelGifski?.()
+    const cancel = cancelGifski
+    cancelGifski = null
+    cancel?.()
+    const runId = ++gifsicleRunId
 
     isProcessing.value = true
     error.value = null
@@ -52,6 +81,7 @@ export function useGifOptimizer() {
 
     try {
       const arrayBuffer = await originalFile.value.arrayBuffer()
+      if (runId !== gifsicleRunId) return
       progress.value = 30
 
       const results = await gifsicle.run({
@@ -63,6 +93,7 @@ export function useGifOptimizer() {
           `-O1 --lossy=${lossyLevel} input.gif -o /out/output.gif`
         ],
       })
+      if (runId !== gifsicleRunId) return
 
       progress.value = 90
 
@@ -80,9 +111,13 @@ export function useGifOptimizer() {
         error.value = t('errNoOutput')
       }
     } catch (e) {
-      error.value = e instanceof Error ? e.message : t('errOptimizeFailed')
+      if (runId === gifsicleRunId) {
+        error.value = e instanceof Error ? e.message : t('errOptimizeFailed')
+      }
     } finally {
-      isProcessing.value = false
+      if (runId === gifsicleRunId) {
+        isProcessing.value = false
+      }
     }
   }
 
@@ -91,6 +126,7 @@ export function useGifOptimizer() {
 
     // Cancel any in-flight gifski encode before starting a new one
     cancelGifski?.()
+    gifsicleRunId++
 
     isProcessing.value = true
     error.value = null
@@ -160,17 +196,14 @@ export function useGifOptimizer() {
   }
 
   function reset() {
-    cancelGifski?.()
+    cancelPending()
 
     if (originalUrl.value) URL.revokeObjectURL(originalUrl.value)
-    if (optimizedUrl.value) URL.revokeObjectURL(optimizedUrl.value)
 
     originalFile.value = null
     originalUrl.value = null
     originalSize.value = 0
-    optimizedFile.value = null
-    optimizedUrl.value = null
-    optimizedSize.value = 0
+    clearOptimized()
     error.value = null
     progress.value = 0
   }
@@ -201,6 +234,7 @@ export function useGifOptimizer() {
     loadFile,
     optimize,
     optimizeWithGifski,
+    clearResult,
     reset,
     formatSize,
     getReductionPercent,

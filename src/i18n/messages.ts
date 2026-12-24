@@ -15,6 +15,7 @@ const en = {
   lossyMin: '1 (Best quality)',
   lossyMax: '200 (Smallest size)',
   lossyRecommended: '💡 Recommended: <strong>30-60</strong> for best size/quality ratio',
+  lossyTip: 'If the compressed size still does not meet your needs, switch to "Reencode with gifski" and try again.',
   gifskiTitle: 'Reencode with gifski',
   gifskiDesc:
     'Decodes all frames and re-encodes the GIF with <a href="https://gif.ski/" target="_blank">gifski</a>, which uses pngquant\'s cross-frame palettes and temporal dithering for the highest quality output. Slower, but can produce great results at lower quality settings.',
@@ -32,7 +33,7 @@ const en = {
   altOriginal: 'Original GIF',
   altOptimized: 'Optimized GIF',
   download: '⬇️ Download Optimized GIF',
-  footer: 'EASY GIF Optimizer — Open source GIF compression powered by gifsicle',
+  footer: 'GMJJ GIF Optimizer — Open source GIF compression powered by gifsicle',
   switchLanguage: '中文',
   errNotGif: 'Please upload a GIF file',
   errNoOutput: 'Optimization produced no output. The GIF may be corrupted.',
@@ -62,6 +63,7 @@ const zh: Record<MessageKey, string> = {
   lossyMin: '1（画质最佳）',
   lossyMax: '200（体积最小）',
   lossyRecommended: '💡 推荐：<strong>30-60</strong>，体积与画质最均衡',
+  lossyTip: '如果压缩后体积仍未达到要求，可以切换到「使用 gifski 重编码」再尝试。',
   gifskiTitle: '使用 gifski 重编码',
   gifskiDesc:
     '解码所有帧并使用 <a href="https://gif.ski/" target="_blank">gifski</a> 重新编码，它利用 pngquant 的跨帧调色板与时间抖动来获得最高质量的输出。速度较慢，但在较低质量设置下也能得到不错的效果。',
@@ -78,7 +80,7 @@ const zh: Record<MessageKey, string> = {
   altOriginal: '原图 GIF',
   altOptimized: '优化后 GIF',
   download: '⬇️ 下载优化后的 GIF',
-  footer: 'EASY GIF Optimizer — 基于 gifsicle 的开源 GIF 压缩工具',
+  footer: 'GMJJ GIF Optimizer — 基于 gifsicle 的开源 GIF 压缩工具',
   switchLanguage: 'English',
   errNotGif: '请上传 GIF 文件',
   errNoOutput: '优化没有产生输出，GIF 可能已损坏。',

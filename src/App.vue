@@ -18,6 +18,7 @@ const {
   loadFile,
   optimize,
   optimizeWithGifski,
+  clearResult,
   reset,
   formatSize,
   getReductionPercent,
@@ -115,6 +116,11 @@ function handleReset() {
   }
 }
 
+// Results from one method must not linger when switching to the other
+watch(activeMethod, () => {
+  clearResult()
+})
+
 let debounceTimer: ReturnType<typeof setTimeout>
 watch(lossyLevel, () => {
   clearTimeout(debounceTimer)
@@ -139,7 +145,7 @@ watch(gifskiQuality, () => {
       <div class="header-inner">
         <div class="logo">
           <img src="/logo.svg" alt="Logo" class="logo-img" />
-          <span class="logo-text">EASY GIF Optimizer</span>
+          <span class="logo-text">GMJJ GIF Optimizer</span>
         </div>
         <button class="lang-toggle" type="button" @click="toggleLocale">
           🌐 {{ t('switchLanguage') }}
@@ -223,6 +229,7 @@ watch(gifskiQuality, () => {
               </div>
 
               <div class="recommended" v-html="t('lossyRecommended')"></div>
+              <p class="recommended-tip">{{ t('lossyTip') }}</p>
             </div>
 
             <div v-else class="control-group">
@@ -265,11 +272,6 @@ watch(gifskiQuality, () => {
               </button>
             </div>
 
-            <!-- Progress -->
-            <div v-if="isProcessing" class="progress-bar">
-              <div class="progress-fill" :style="{ width: progress + '%' }"></div>
-            </div>
-
             <!-- Error -->
             <div v-if="error" class="error-msg">
               ❌ {{ error }}
@@ -290,8 +292,23 @@ watch(gifskiQuality, () => {
                 </div>
               </div>
 
+              <!-- Loading placeholder takes the optimized slot while processing -->
+              <div class="preview-card" v-if="isProcessing">
+                <h4 class="preview-title">{{ t('optimized') }}</h4>
+                <div class="preview-image-wrapper loading-wrapper">
+                  <div class="loading">
+                    <div class="spinner"></div>
+                    <p class="loading-text">{{ t('processing') }}</p>
+                    <div class="loading-progress">
+                      <div class="loading-progress-fill" :style="{ width: progress + '%' }"></div>
+                    </div>
+                    <span class="loading-percent">{{ progress }}%</span>
+                  </div>
+                </div>
+              </div>
+
               <!-- Optimized -->
-              <div class="preview-card" v-if="hasResult">
+              <div class="preview-card" v-else-if="hasResult">
                 <h4 class="preview-title">{{ t('optimized') }}</h4>
                 <div class="preview-image-wrapper">
                   <img :src="optimizedUrl!" :alt="t('altOptimized')" class="preview-image" />
@@ -306,7 +323,7 @@ watch(gifskiQuality, () => {
             </div>
 
             <!-- Download -->
-            <div v-if="hasResult" class="download-section">
+            <div v-if="hasResult && !isProcessing" class="download-section">
               <button class="btn btn-download" @click="handleDownload">
                 {{ t('download') }}
               </button>
@@ -607,6 +624,12 @@ body {
   color: #856404;
 }
 
+.recommended-tip {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #666;
+}
+
 /* Actions */
 .actions {
   display: flex;
@@ -660,20 +683,60 @@ body {
   background: #219a52;
 }
 
-/* Progress */
-.progress-bar {
-  height: 4px;
+/* Loading */
+.loading-wrapper {
+  background: #fafbfc;
+}
+
+.loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 20px;
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid #e0e0e0;
+  border-top-color: #3498db;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.loading-text {
+  font-size: 14px;
+  color: #555;
+}
+
+.loading-progress {
+  width: 80%;
+  max-width: 240px;
+  height: 6px;
   background: #e0e0e0;
-  border-radius: 2px;
-  margin-top: 16px;
+  border-radius: 3px;
   overflow: hidden;
 }
 
-.progress-fill {
+.loading-progress-fill {
   height: 100%;
   background: #3498db;
+  border-radius: 3px;
   transition: width 0.3s;
-  border-radius: 2px;
+}
+
+.loading-percent {
+  font-size: 13px;
+  font-weight: 600;
+  color: #3498db;
 }
 
 /* Error */
