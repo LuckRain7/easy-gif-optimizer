@@ -99,6 +99,25 @@ npm run app:build
 
 构建产物输出到 `src-tauri/target/release/bundle/`（`macos/ez-gif.app` 和 `dmg/ez-gif_<version>_<arch>.dmg`）。当前构建为 ad-hoc 签名，仅供本机使用；分发给其他 Mac 需要 Developer ID 签名和公证。
 
+#### 自动发布（GitHub Releases）
+
+推送版本 tag 会触发 [`.github/workflows/release.yml`](.github/workflows/release.yml)：在 GitHub 的 macOS runner 上构建 universal 版 macOS `.dmg`（同时支持 Apple Silicon 与 Intel），并创建一个附带安装包的 GitHub Release 草稿。
+
+一条命令自动递增版本号（读取 `package.json` 当前版本，默认递增 patch），同步到 `package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`，然后提交、打 tag、推送：
+
+```bash
+npm run release               # 递增 patch，如 1.0.0 -> 1.0.1
+npm run release -- minor      # 如 1.0.0 -> 1.1.0
+npm run release -- major      # 如 1.0.0 -> 2.0.0
+npm run release -- 1.2.3      # 指定版本号
+```
+
+要求工作区干净。workflow 跑完后在 GitHub 上打开草稿 Release 点击发布即可（如果希望自动发布，把 workflow 里的 `releaseDraft` 改为 `false`）。需要重跑已有 tag 时，在 Actions 里手动运行「Release macOS DMG」并填入 tag 名。
+
+如果只想更新版本文件、自己手动打 tag 推送，使用 `npm run version:set -- 1.1.0`。
+
+workflow 使用默认的 `GITHUB_TOKEN` 和 ad-hoc 签名；后续可通过仓库 secrets 增加 Apple Developer ID 签名与公证。
+
 
 ## 工作原理
 

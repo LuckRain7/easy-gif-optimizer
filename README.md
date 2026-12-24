@@ -99,6 +99,25 @@ npm run app:build
 
 Build artifacts are written to `src-tauri/target/release/bundle/` (`macos/ez-gif.app` and `dmg/ez-gif_<version>_<arch>.dmg`). The build is ad-hoc signed for local use; distributing to other Macs requires Developer ID signing and notarization.
 
+#### Automated Release (GitHub Releases)
+
+Pushing a version tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds a universal macOS `.dmg` (Apple Silicon + Intel) on a GitHub-hosted macOS runner and creates a draft GitHub Release with the installer attached.
+
+One command bumps the version automatically (reads the current version from `package.json`, defaults to a patch bump), syncs it to `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, commits, tags, and pushes:
+
+```bash
+npm run release               # patch bump, e.g. 1.0.0 -> 1.0.1
+npm run release -- minor      # e.g. 1.0.0 -> 1.1.0
+npm run release -- major      # e.g. 1.0.0 -> 2.0.0
+npm run release -- 1.2.3      # explicit version
+```
+
+The working tree must be clean. After the workflow finishes, open the draft release on GitHub and publish it (set `releaseDraft: false` in the workflow if you want releases published automatically). To rebuild an existing tag, run the "Release macOS DMG" workflow manually with the tag name.
+
+Use `npm run version:set -- 1.1.0` if you only want to update the version files and tag/push manually.
+
+The workflow uses the default `GITHUB_TOKEN` and ad-hoc signing; Apple Developer ID signing and notarization can be added later via repository secrets.
+
 
 ## How It Works
 
